@@ -72,6 +72,20 @@ def compute_statistics(
     # Compute TTFB by audio duration bucket
     stats.ttfb_by_duration = _compute_ttfb_by_duration(successful)
 
+    # Compute TTFS (end-of-turn) statistics. TTFS may be absent for some samples
+    # even when TTFB is present, so it is aggregated over its own subset.
+    ttfs_values = [r.ttfs_seconds for r in successful if r.ttfs_seconds is not None]
+    if ttfs_values:
+        stats.ttfs_mean = statistics.mean(ttfs_values)
+        stats.ttfs_median = statistics.median(ttfs_values)
+        stats.ttfs_std = statistics.stdev(ttfs_values) if len(ttfs_values) > 1 else 0.0
+        stats.ttfs_min = min(ttfs_values)
+        stats.ttfs_max = max(ttfs_values)
+        stats.ttfs_p50 = _percentile(ttfs_values, 50)
+        stats.ttfs_p90 = _percentile(ttfs_values, 90)
+        stats.ttfs_p95 = _percentile(ttfs_values, 95)
+        stats.ttfs_p99 = _percentile(ttfs_values, 99)
+
     return stats
 
 
@@ -179,6 +193,17 @@ def format_statistics_table(stats_list: list[AggregateStatistics]) -> str:
                 for bucket, mean_ttfb in stats.ttfb_by_duration.items():
                     if mean_ttfb is not None:
                         lines.append(f"    {bucket}: {mean_ttfb:.3f}s")
+
+            if stats.ttfs_mean is not None:
+                lines.append("  TTFS (seconds, speech end -> last segment):")
+                lines.append(f"    Mean:   {stats.ttfs_mean:.3f}")
+                lines.append(f"    Median: {stats.ttfs_median:.3f}")
+                lines.append(f"    Std:    {stats.ttfs_std:.3f}")
+                lines.append(f"    Min:    {stats.ttfs_min:.3f}")
+                lines.append(f"    Max:    {stats.ttfs_max:.3f}")
+                lines.append(f"    P90:    {stats.ttfs_p90:.3f}")
+                lines.append(f"    P95:    {stats.ttfs_p95:.3f}")
+                lines.append(f"    P99:    {stats.ttfs_p99:.3f}")
         else:
             lines.append("  No successful benchmarks")
 

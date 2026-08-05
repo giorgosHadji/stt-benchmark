@@ -1,0 +1,35 @@
+# 1. install deps
+uv sync
+
+# 2. set keys (.env needs SPEECHMATICS_API_KEY, ANTHROPIC_API_KEY; optional SPEECHMATICS_RT_URL)
+cp env.example .env   # then edit
+
+# 3. download 120 samples #u can download all of them 
+uv run stt-benchmark download --num-samples 120
+
+# not needed for latency
+# 4. ground truth (Gemini) — needs GOOGLE_API_KEY
+uv run stt-benchmark ground-truth
+
+# 5. run the benchmark
+uv run stt-benchmark run --services speechmatics
+
+# not needed for latency
+# 6. semantic WER (Claude)
+uv run stt-benchmark wer --services speechmatics
+
+# not needed for latency - needs wer anw
+# 7. view
+uv run stt-benchmark report --service speechmatics
+
+
+# clean results with
+uv run python -c "import sqlite3; c=sqlite3.connect('stt_benchmark_data/results.db'); \
+c.execute(\"DELETE FROM results WHERE service_name='speechmatics'\"); \
+c.execute(\"DELETE FROM wer_metrics WHERE service_name='speechmatics'\"); \
+c.execute(\"DELETE FROM semantic_wer_traces WHERE service_name='speechmatics'\"); \
+c.commit(); print('deleted:', c.total_changes)"
+
+ 
+
+ python3 scripts/latency-histogram.py --metric ttfs --output assets/stt_ttfs_histogram.png

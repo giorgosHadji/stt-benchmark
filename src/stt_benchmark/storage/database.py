@@ -60,6 +60,7 @@ class Database:
                 service_name TEXT NOT NULL,
                 model_name TEXT,
                 ttfb_seconds REAL,
+                ttfs_seconds REAL,
                 transcription TEXT,
                 audio_duration_seconds REAL NOT NULL,
                 timestamp TEXT NOT NULL,
@@ -163,6 +164,13 @@ class Database:
         try:
             await self._conn.execute("ALTER TABLE ground_truth ADD COLUMN original_text TEXT")
             logger.debug("Added original_text column to ground_truth")
+        except Exception:
+            pass  # Column already exists
+
+        # Migration: Add TTFS (end-of-turn latency) column to results table
+        try:
+            await self._conn.execute("ALTER TABLE results ADD COLUMN ttfs_seconds REAL")
+            logger.debug("Added ttfs_seconds column to results")
         except Exception:
             pass  # Column already exists
 
@@ -303,15 +311,16 @@ class Database:
         await self._conn.execute(
             """
             INSERT OR REPLACE INTO results
-            (sample_id, service_name, model_name, ttfb_seconds, transcription,
+            (sample_id, service_name, model_name, ttfb_seconds, ttfs_seconds, transcription,
              audio_duration_seconds, timestamp, error)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 result.sample_id,
                 result.service_name.value,
                 model_name,
                 result.ttfb_seconds,
+                result.ttfs_seconds,
                 result.transcription,
                 result.audio_duration_seconds,
                 result.timestamp.isoformat(),
@@ -326,9 +335,9 @@ class Database:
         await self._conn.executemany(
             """
             INSERT OR REPLACE INTO results
-            (sample_id, service_name, model_name, ttfb_seconds, transcription,
+            (sample_id, service_name, model_name, ttfb_seconds, ttfs_seconds, transcription,
              audio_duration_seconds, timestamp, error)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
                 (
@@ -336,6 +345,7 @@ class Database:
                     r.service_name.value,
                     r.model_name or "",  # Normalize NULL to empty string
                     r.ttfb_seconds,
+                    r.ttfs_seconds,
                     r.transcription,
                     r.audio_duration_seconds,
                     r.timestamp.isoformat(),
@@ -403,11 +413,14 @@ class Database:
 
     def _row_to_result(self, row) -> BenchmarkResult:
         """Convert a database row to a BenchmarkResult."""
+        # ttfs_seconds is added by migration; guard for rows selected before it exists.
+        ttfs_seconds = row["ttfs_seconds"] if "ttfs_seconds" in row.keys() else None
         return BenchmarkResult(
             sample_id=row["sample_id"],
             service_name=ServiceName(row["service_name"]),
             model_name=row["model_name"],
             ttfb_seconds=row["ttfb_seconds"],
+            ttfs_seconds=ttfs_seconds,
             transcription=row["transcription"],
             audio_duration_seconds=row["audio_duration_seconds"],
             timestamp=datetime.fromisoformat(row["timestamp"]),

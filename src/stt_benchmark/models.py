@@ -67,6 +67,13 @@ class BenchmarkResult(BaseModel):
         default=None, description="Time to first byte in seconds (from MetricsFrame)"
     )
 
+    # TTFS: end-of-turn latency from when the user stops speaking to the last
+    # final transcript segment (measured via the transcription observer).
+    ttfs_seconds: float | None = Field(
+        default=None,
+        description="Time to final sentence in seconds (speech end -> last transcript segment)",
+    )
+
     # Transcription result
     transcription: str | None = Field(default=None, description="Final transcription text")
 
@@ -103,6 +110,17 @@ class AggregateStatistics(BaseModel):
     ttfb_by_duration: dict[str, float] | None = Field(
         default=None, description="Mean TTFB by audio duration bucket (e.g., '0-2s', '2-5s')"
     )
+
+    # TTFS statistics (in seconds): end-of-turn latency (speech end -> last segment)
+    ttfs_mean: float | None = None
+    ttfs_median: float | None = None
+    ttfs_std: float | None = None
+    ttfs_min: float | None = None
+    ttfs_max: float | None = None
+    ttfs_p50: float | None = None
+    ttfs_p90: float | None = None
+    ttfs_p95: float | None = None
+    ttfs_p99: float | None = None
 
 
 class BenchmarkRun(BaseModel):

@@ -241,10 +241,16 @@ class BenchmarkRunner:
         # Get TTFB from observer
         ttfb = metrics_observer.get_ttfb_for_sample(sample.sample_id)
 
+        # Get TTFS (end-of-turn latency) from the transcription observer
+        ttfs = transcription_observer.get_ttfs_for_sample(sample.sample_id)
+
         logger.debug(
-            f"[{service_name.value}] Sample {sample.sample_id}: TTFB={ttfb:.3f}s"
-            if ttfb
-            else "TTFB=N/A"
+            f"[{service_name.value}] Sample {sample.sample_id}: "
+            f"TTFB={ttfb:.3f}s" if ttfb else "TTFB=N/A"
+        )
+        logger.debug(
+            f"[{service_name.value}] Sample {sample.sample_id}: "
+            f"TTFS={ttfs:.3f}s" if ttfs else "TTFS=N/A"
         )
 
         return BenchmarkResult(
@@ -252,6 +258,7 @@ class BenchmarkRunner:
             service_name=service_name,
             model_name=model,
             ttfb_seconds=ttfb,
+            ttfs_seconds=ttfs,
             transcription=transcription,
             audio_duration_seconds=sample.duration_seconds,
         )
@@ -263,8 +270,20 @@ class BenchmarkRunner:
         db: "Database",
         model: str | None = None,
         progress_callback: Callable | None = None,
+        concurrency: int = 1,
     ) -> list[BenchmarkResult]:
-        """Benchmark multiple audio samples sequentially.
+        """Benchmark multiple audio samples, up to ``concurrency`` at a time.
+
+        Each in-flight sample runs its own pipeline and STT service, and
+        therefore opens its own connection to the provider. ``concurrency`` is
+        the ceiling on how many of those connections are open at once (e.g. how
+        many simultaneous Speechmatics sessions). ``concurrency=1`` reproduces
+        the original strictly-sequential behaviour.
+
+        Note: because TTFS/TTFB are latency measurements, running many samples
+        concurrently adds local CPU contention (Silero VAD is CPU-bound), which
+        can inflate reported latency. Keep ``concurrency`` modest when the
+        numbers are meant to be comparable to published results.
 
         Args:
             samples: List of audio samples to benchmark.
@@ -272,26 +291,48 @@ class BenchmarkRunner:
             db: Database; each result is persisted as soon as it is produced
                 (crash-safe) in addition to being returned.
             model: Optional model name override.
-            progress_callback: Optional callback(current, total, sample_id).
+            progress_callback: Optional callback(completed, total, sample_id).
+            concurrency: Max number of samples processed simultaneously.
 
         Returns:
-            List of BenchmarkResult objects.
+            List of BenchmarkResult objects, in the same order as ``samples``.
         """
-        results = []
-
-        for i, sample in enumerate(samples):
-            if progress_callback:
-                progress_callback(i, len(samples), sample.sample_id)
-
-            result = await self.benchmark_sample(sample, service_name, model)
-            results.append(result)
-
-            await db.insert_result(result)
-
-            # Brief delay between samples to avoid rate limiting
-            await asyncio.sleep(0.1)
+        concurrency = max(1, concurrency)
+        total = len(samples)
+        # Preserve input order regardless of completion order.
+        results: list[BenchmarkResult | None] = [None] * total
+        semaphore = asyncio.Semaphore(concurrency)
+        completed = 0
 
         if progress_callback:
-            progress_callback(len(samples), len(samples), "complete")
+            progress_callback(0, total, None)
 
-        return results
+        async def run_one(index: int, sample: AudioSample) -> None:
+            nonlocal completed
+            async with semaphore:
+                # benchmark_sample never raises: it returns a BenchmarkResult
+                # carrying an ``error`` string on failure.
+                result = await self.benchmark_sample(sample, service_name, model)
+                results[index] = result
+
+                # Persist as soon as it is produced (crash-safe). A persistence
+                # failure for one sample must not abort its siblings.
+                try:
+                    await db.insert_result(result)
+                except Exception as e:
+                    logger.error(
+                        f"[{service_name.value}] Failed to persist result for "
+                        f"{sample.sample_id}: {e}"
+                    )
+
+                # asyncio is single-threaded, so this counter needs no lock.
+                completed += 1
+                if progress_callback:
+                    progress_callback(completed, total, sample.sample_id)
+
+        await asyncio.gather(*(run_one(i, s) for i, s in enumerate(samples)))
+
+        if progress_callback:
+            progress_callback(total, total, "complete")
+
+        return [r for r in results if r is not None]

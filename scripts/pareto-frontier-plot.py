@@ -49,6 +49,7 @@ DEFAULT_LABEL_OFFSETS = {
         "Cartesia ink-2": (8, -3, "left"),
         "AssemblyAI u3-rt-pro": (8, 2, "left"),
         "Speechmatics": (10, -2, "left"),
+        "Speechmatics boost": (12, 0, "left"),
     },
 }
 
