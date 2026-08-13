@@ -438,11 +438,14 @@ def create_soniox_stt_rt_v5() -> FrameProcessor:
 
 
 def create_speechmatics() -> FrameProcessor:
+    # The endpoint comes from SPEECHMATICS_AGENT_STT_URL, then SPEECHMATICS_RT_URL, which the
+    # SDK resolves itself; the profile selects the server-side model, so leaving it unset
+    # benchmarks whatever the endpoint's default profile is.
     from pipecat.services.speechmatics.stt import SpeechmaticsSTTService, TurnDetectionMode
 
     return SpeechmaticsSTTService(
         api_key=_get_env("SPEECHMATICS_API_KEY"),
-        base_url=os.getenv("SPEECHMATICS_RT_URL", "wss://us.rt.speechmatics.com/v2"),
+        profile=os.getenv("SPEECHMATICS_PROFILE") or None,
         settings=SpeechmaticsSTTService.Settings(
             language=Language.EN,
             turn_detection_mode=TurnDetectionMode.EXTERNAL,

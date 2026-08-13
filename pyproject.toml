@@ -21,7 +21,9 @@ classifiers = [
 
 dependencies = [
     # Pipecat with STT providers
-    "pipecat-ai[assemblyai,aws,azure,cartesia,deepgram,elevenlabs,fal,gladia,google,gradium,groq,mistral,nvidia,openai,sagemaker,sarvam,smallest,soniox,speechmatics,whisper,silero,soundfile,xai]>=1.5.0,<2",
+    "pipecat-ai[assemblyai,aws,azure,cartesia,deepgram,elevenlabs,fal,gladia,google,gradium,groq,mistral,nvidia,openai,sagemaker,sarvam,smallest,soniox,speechmatics,whisper,silero,soundfile,xai]",
+    # Pulled in by the speechmatics extra; named here so the local source below applies.
+    "speechmatics-agent-stt",
     # Dataset handling
     "datasets>=2.16.0,<3.0.0",
     "scipy>=1.11.0",
@@ -60,6 +62,12 @@ viz = [
 
 [project.scripts]
 stt-benchmark = "stt_benchmark.cli.main:app"
+
+# Speechmatics runs against local checkouts: the Agent STT branch of Pipecat and the
+# Agent STT SDK it talks to. Drop this section to benchmark released versions instead.
+[tool.uv.sources]
+pipecat-ai = { path = "../pipecat", editable = true }
+speechmatics-agent-stt = { path = "../speechmatics-python-sdk/sdk/agent_stt", editable = true }
 
 [build-system]
 requires = ["hatchling"]
